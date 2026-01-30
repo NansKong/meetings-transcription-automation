@@ -1,0 +1,1081 @@
+{
+  "name": "Meeting automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-action-items",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "8984dc74-e21a-45fa-92b2-3f833824f534",
+      "name": "Webhook",
+      "webhookId": "afd0db48-0ca6-4a17-bdd1-cbd70410e313"
+    },
+    {
+      "parameters": {
+        "jsCode": "const meetingId = $json.body.meeting_id;\n\nconst data = $getWorkflowStaticData('global');\n\nif (data[meetingId]) {\n  return [];\n}\n\ndata[meetingId] = true;\n\nreturn $json;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        0
+      ],
+      "id": "0ed23c0b-e8d8-4a14-9c5b-1ebee702b205",
+      "name": "Deduplication Guard"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b75c34a-ffa7-4b34-a69a-64eda0b90c70",
+              "leftValue": "={{ $json.body.action_items.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        464,
+        0
+      ],
+      "id": "e647c9b8-3fab-4dd1-8b9a-134a643f9270",
+      "name": "Has Action Items?"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        736,
+        -16
+      ],
+      "id": "166dc703-a739-46da-b570-08e42fa9a8c7",
+      "name": "Process Each Action Item"
+    },
+    {
+      "parameters": {
+        "jsCode": "const actionItem = $json.body.action_items[0];\n\nreturn {\n  meeting_id: $json.body.meeting_id,\n  meeting_title: $json.body.meeting_title,\n  meeting_date: $json.body.meeting_date,\n\n  text: actionItem.text,\n  speaker: actionItem.speaker,\n  confidence: actionItem.confidence\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        976,
+        0
+      ],
+      "id": "51763926-d37c-45f6-ade5-e5f01452200b",
+      "name": "Extract Action Item"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text.toLowerCase();\nlet score = 0;\n\n// length check\nif (text.length > 20) score++;\n\n// deadline or intent indicator\nif (text.includes(\"by\") || text.includes(\"before\")) score++;\n\n// action verb check\nif (text.match(/design|create|build|order|deploy|prepare/)) score++;\n\nreturn {\n  ...$json,\n  quality_score: score\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "id": "7d85ff63-9318-4ad3-b1ae-87bafeb35142",
+      "name": "Task Quality Scorer"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text.toLowerCase();\n\nlet department = \"Unknown\";\n\n// Design\nif (text.match(/design|ui|ux|wireframe|mockup|prototype/)) {\n  department = \"Design\";\n}\n\n// Procurement\nelse if (text.match(/vendor|purchase|order|invoice|procure|buy/)) {\n  department = \"Procurement\";\n}\n\n// Production\nelse if (text.match(/build|manufacture|host|hosting|deploy|produce|assembly|release/)) {\n  department = \"Production\";\n}\n\nreturn {\n  ...$json,\n  department\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -16
+      ],
+      "id": "37761c8e-8585-4d59-8cb5-6143d8902de4",
+      "name": "Department Classifier"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "77daa26c-6f90-45ea-baa2-6975f0ffa828",
+              "leftValue": "={{ $json.department }}",
+              "rightValue": "Unknown",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2032,
+        -16
+      ],
+      "id": "b8f717f2-9c4b-4f74-9eaf-7fe5fd788512",
+      "name": "Department Identified?"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.department }}",
+                    "rightValue": "Design",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "b63e3942-2d62-4222-8e76-391ef470a495"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "6ae502d9-b49d-480e-82d3-5d447d18ff6f",
+                    "leftValue": "={{ $json.department }}",
+                    "rightValue": "Procurement",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b04b9854-b07f-446b-b521-87d0d12dfedd",
+                    "leftValue": "={{ $json.department }}",
+                    "rightValue": "Production",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        3920,
+        -48
+      ],
+      "id": "077d208a-8858-4f8a-bd7e-c91fa2de279c",
+      "name": "Route to Department Board"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.replicate.com/v1/predictions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"version\": \"openai/gpt-4.1-mini\",\n  \"input\": {\n    \"prompt\": \"Classify the following meeting action item into exactly ONE department: Design, Procurement, Production, or Unknown. Return ONLY the department name.\\n\\nAction Item: {{$json.text}}\"\n  }\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2112,
+        208
+      ],
+      "id": "3ec02e1f-d78a-4394-af55-71eaa29d80e6",
+      "name": "AI Department Classifier (Replicate)",
+      "alwaysOutputData": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "b7pOxznq9OXqDwhS",
+          "name": "Replicate API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let aiOutput = \"Unknown\";\n\nif (Array.isArray($json.output) && $json.output.length > 0) {\n  aiOutput = $json.output[0].trim();\n} else if (typeof $json.output === \"string\") {\n  aiOutput = $json.output.trim();\n}\n\nreturn {\n  ...$json,\n  department: aiOutput\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2544,
+        208
+      ],
+      "id": "17fe94a2-1cba-4700-acb7-7d7670346cf7",
+      "name": "Parse AI Department"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d8522640-8a5a-4030-879a-dadf1b849c7a",
+              "leftValue": "={{ $json.department }}",
+              "rightValue": "Unknown",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2752,
+        208
+      ],
+      "id": "1a3326a3-9b0f-4656-ad1a-415ef21daa96",
+      "name": "AI Department Valid?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text.toLowerCase();\n\nconst departments = [];\n\nif (text.match(/design|ui|ux|wireframe|mockup/)) {\n  departments.push(\"Design\");\n}\nif (text.match(/vendor|order|purchase|procure|buy/)) {\n  departments.push(\"Procurement\");\n}\nif (text.match(/build|deploy|hosting|host|manufacture|produce/)) {\n  departments.push(\"Production\");\n}\n\n// Remove duplicates\nconst uniqueDepartments = [...new Set(departments)];\n\nreturn {\n  ...$json,\n  departments: uniqueDepartments.length ? uniqueDepartments : [$json.department]\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        -32
+      ],
+      "id": "152b5cf9-6bf5-41c5-97d4-51ff74580c24",
+      "name": "Detect Multi-Department"
+    },
+    {
+      "parameters": {
+        "jsCode": "if (!$json.deadline) {\n  const now = new Date();\n\n  if ($json.department === \"Design\") {\n    now.setDate(now.getDate() + 5);\n  } else if ($json.department === \"Procurement\") {\n    now.setDate(now.getDate() + 7);\n  } else if ($json.department === \"Production\") {\n    now.setDate(now.getDate() + 3);\n  }\n\n  $json.deadline = now.toISOString().split(\"T\")[0];\n}\n\nreturn $json;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3488,
+        -32
+      ],
+      "id": "29d7202c-5246-4b00-896b-a1ffa7016209",
+      "name": "Apply Default Deadline"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $json.departments.map(dep => ({\n  ...$json,\n  department: dep\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3088,
+        -32
+      ],
+      "id": "dc5aae73-912b-41d1-9d6a-18ebc49aa11f",
+      "name": "Expand Per Department"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text.toLowerCase();\nconst today = new Date();\n\nfunction nextWeekday(targetDay) {\n  const days = [\"sunday\",\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\",\"saturday\"];\n  const targetIndex = days.indexOf(targetDay);\n  if (targetIndex === -1) return null;\n\n  const date = new Date(today);\n  let diff = targetIndex - date.getDay();\n  if (diff <= 0) diff += 7;\n  date.setDate(date.getDate() + diff);\n  return date;\n}\n\nlet deadline = null;\n\nconst nextWeekdayMatch = text.match(/(before|by)?\\s*next\\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)/);\nif (nextWeekdayMatch) {\n  deadline = nextWeekday(nextWeekdayMatch[2]);\n}\n\nif (!deadline) {\n  const weekdayMatch = text.match(/by\\s+(mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)/);\n  if (weekdayMatch) {\n    const day = weekdayMatch[1];\n    const fullDay =\n      day.startsWith(\"mon\") ? \"monday\" :\n      day.startsWith(\"tue\") ? \"tuesday\" :\n      day.startsWith(\"wed\") ? \"wednesday\" :\n      day.startsWith(\"thu\") ? \"thursday\" :\n      day.startsWith(\"fri\") ? \"friday\" :\n      day.startsWith(\"sat\") ? \"saturday\" :\n      \"sunday\";\n\n    deadline = nextWeekday(fullDay);\n  }\n}\n\nif (!deadline) {\n  const dateMatch = text.match(/by\\s+(\\d{1,2})(st|nd|rd|th)?\\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);\n  if (dateMatch) {\n    const day = parseInt(dateMatch[1]);\n    const monthStr = dateMatch[3];\n    const months = {\n      jan:0, feb:1, mar:2, apr:3, may:4, jun:5,\n      jul:6, aug:7, sep:8, oct:9, nov:10, dec:11\n    };\n    deadline = new Date(today.getFullYear(), months[monthStr], day);\n  }\n}\n\nif (deadline) {\n  $json.deadline = deadline.toISOString().split(\"T\")[0];\n  $json.deadline_source = \"extracted\";\n}\n\nreturn $json;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3296,
+        -32
+      ],
+      "id": "b4c6c95a-4e1c-43e0-b654-3330379b3038",
+      "name": "Extract Deadline From Text"
+    },
+    {
+      "parameters": {
+        "listId": "697c7636c0427181660da6ae",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4480,
+        -544
+      ],
+      "id": "a7ed39a1-2c8c-475f-ba51-844ab73fbcc6",
+      "name": "design",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "listId": "697c76ce7f459afd6d323efc",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4608,
+        112
+      ],
+      "id": "40b5eccf-aa80-413e-a9d7-412c0073f1f1",
+      "name": "Procurement",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "listId": "697c76bc97dad830e148132f",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4592,
+        560
+      ],
+      "id": "8874ef6c-768c-4893-af5f-ce7d568ae080",
+      "name": "Production",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "listId": "697c76a0c1ab5900bdeb2504",
+        "name": "=[REVIEW] {{$json.text}}",
+        "description": "=Low-confidence action item\n\nQuality Score: {{$json.quality_score}}\n\nMeeting: {{$json.meeting_title || \"Unknown\" }}\nSpeaker: {{$json.speaker || \"Unknown\"}}\nDeadline: {{ $json.deadline || \"not given\" }}\n\nOriginal text:\n{{$json.text}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        3488,
+        384
+      ],
+      "id": "9b35a462-a332-40c8-9ee0-18ea8e2a9384",
+      "name": "review",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "68113908-fb36-4813-8159-3a829b27a27b",
+              "leftValue": "={{ $json.deadline_source }}",
+              "rightValue": "extracted",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4240,
+        -384
+      ],
+      "id": "21617bf7-285b-4f87-8bb0-c5ec9f9e7f90",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "listId": "697c76d897a052836999bc81",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4480,
+        -304
+      ],
+      "id": "08f4396e-ba6e-44f1-ad3e-57aee8cdd7aa",
+      "name": "design1",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "68113908-fb36-4813-8159-3a829b27a27b",
+              "leftValue": "={{ $json.deadline_source }}",
+              "rightValue": "extracted",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4304,
+        16
+      ],
+      "id": "18f789f2-bf07-4b27-9e7b-31c4c78e5532",
+      "name": "If2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "68113908-fb36-4813-8159-3a829b27a27b",
+              "leftValue": "={{ $json.deadline_source }}",
+              "rightValue": "extracted",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4304,
+        400
+      ],
+      "id": "412e7540-add7-4c4f-a53e-9fdf59fc21a0",
+      "name": "If3"
+    },
+    {
+      "parameters": {
+        "listId": "697c765799d176cacb1108b1",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline}}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4608,
+        -112
+      ],
+      "id": "54033a6c-5f89-4fde-b3d7-bb873fa74e18",
+      "name": "Procurement1",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "listId": "697c76632c9769359481aad7",
+        "name": "={{$json.text}}",
+        "description": "=Auto-generated from meeting\n\nMeeting: {{$json.meeting_title}}\nSpeaker: {{$json.speaker}}\nDepartment: {{ $json.department }}\nQuality Score: {{$json.quality_score}}\nDeadline: {{$json.deadline || \"Not specified\"}}",
+        "additionalFields": {
+          "due": "={{ $json.deadline }}"
+        }
+      },
+      "type": "n8n-nodes-base.trello",
+      "typeVersion": 1,
+      "position": [
+        4576,
+        352
+      ],
+      "id": "f7bfc8a1-c550-4998-b7ac-9746468cbf10",
+      "name": "Production1",
+      "credentials": {
+        "trelloApi": {
+          "id": "ZgaQSoDFfb5SUHoZ",
+          "name": "Trello account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8009bd38-2561-430d-93bf-3037ab47aec8",
+              "leftValue": "={{ $json.quality_score }}",
+              "rightValue": 2,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1392,
+        0
+      ],
+      "id": "3f493c6b-bde6-45e8-8c9d-2ea57daef19a",
+      "name": "Quality check",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  ...$json\n  // print(\"\")\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        400
+      ],
+      "id": "84de32d5-7ef3-41dd-a5ec-4faf1ebefe62",
+      "name": "preserve payload"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  ...$json\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1616,
+        -176
+      ],
+      "id": "a711c665-e208-4506-b35f-507181a74f8d",
+      "name": "preserve payload1"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  ...$node[\"Department Identified?\"].json,\n  replicate: $json\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        208
+      ],
+      "id": "314fb494-7c6d-4976-be80-25bc3534b621",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text.toLowerCase();\nconst today = new Date();\n\nfunction nextWeekday(targetDay) {\n  const days = [\"sunday\",\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\",\"saturday\"];\n  const targetIndex = days.indexOf(targetDay);\n  if (targetIndex === -1) return null;\n\n  const date = new Date(today);\n  let diff = targetIndex - date.getDay();\n  if (diff <= 0) diff += 7;\n  date.setDate(date.getDate() + diff);\n  return date;\n}\n\nlet deadline = null;\n\nconst weekdayMatch = text.match(/by\\s+(mon|monday|tue|tuesday|wed|wednesday|thu|thursday|fri|friday|sat|saturday|sun|sunday)/);\nif (weekdayMatch) {\n  const day = weekdayMatch[1];\n  const fullDay =\n    day.startsWith(\"mon\") ? \"monday\" :\n    day.startsWith(\"tue\") ? \"tuesday\" :\n    day.startsWith(\"wed\") ? \"wednesday\" :\n    day.startsWith(\"thu\") ? \"thursday\" :\n    day.startsWith(\"fri\") ? \"friday\" :\n    day.startsWith(\"sat\") ? \"saturday\" :\n    \"sunday\";\n\n  deadline = nextWeekday(fullDay);\n}\n\nif (!deadline) {\n  const dateMatch = text.match(/by\\s+(\\d{1,2})(st|nd|rd|th)?\\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/);\n  if (dateMatch) {\n    const day = parseInt(dateMatch[1]);\n    const monthStr = dateMatch[3];\n    const months = {\n      jan:0, feb:1, mar:2, apr:3, may:4, jun:5,\n      jul:6, aug:7, sep:8, oct:9, nov:10, dec:11\n    };\n    deadline = new Date(today.getFullYear(), months[monthStr], day);\n  }\n}\n\nif (deadline) {\n  $json.deadline = deadline.toISOString().split(\"T\")[0];\n  $json.deadline_source = \"extracted\";\n}\n\nreturn $json;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3056,
+        384
+      ],
+      "id": "118be151-f0ba-4733-a584-925fa2c4ebf0",
+      "name": "Extract Deadline From Text1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = [];\n\nfor (const dept of $json.departments || [$json.department]) {\n  results.push({\n    ...$json,\n    department: dept,\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        -32
+      ],
+      "id": "f2b46123-2b6b-44bb-8320-cb06175ac2ba",
+      "name": "Split Per Department"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Deduplication Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplication Guard": {
+      "main": [
+        [
+          {
+            "node": "Has Action Items?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Action Items?": {
+      "main": [
+        [
+          {
+            "node": "Process Each Action Item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Process Each Action Item": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Extract Action Item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Action Item": {
+      "main": [
+        [
+          {
+            "node": "Task Quality Scorer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task Quality Scorer": {
+      "main": [
+        [
+          {
+            "node": "Quality check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Department Classifier": {
+      "main": [
+        [
+          {
+            "node": "Department Identified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Department Identified?": {
+      "main": [
+        [
+          {
+            "node": "Detect Multi-Department",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Department Classifier (Replicate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Department Classifier (Replicate)": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Department": {
+      "main": [
+        [
+          {
+            "node": "AI Department Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Department Valid?": {
+      "main": [
+        [
+          {
+            "node": "Detect Multi-Department",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Deadline From Text1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Multi-Department": {
+      "main": [
+        [
+          {
+            "node": "Expand Per Department",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Default Deadline": {
+      "main": [
+        [
+          {
+            "node": "Split Per Department",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Per Department": {
+      "main": [
+        [
+          {
+            "node": "Extract Deadline From Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route to Department Board": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Deadline From Text": {
+      "main": [
+        [
+          {
+            "node": "Apply Default Deadline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "design",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "design1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If3": {
+      "main": [
+        [
+          {
+            "node": "Production1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Production",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "Procurement1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Procurement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quality check": {
+      "main": [
+        [
+          {
+            "node": "preserve payload1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "preserve payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preserve payload1": {
+      "main": [
+        [
+          {
+            "node": "Department Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Department",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Deadline From Text1": {
+      "main": [
+        [
+          {
+            "node": "review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preserve payload": {
+      "main": [
+        [
+          {
+            "node": "Extract Deadline From Text1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Per Department": {
+      "main": [
+        [
+          {
+            "node": "Route to Department Board",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "a8331c03-73cb-4fcd-b777-93308e41892d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3cb7bb455a7b489f23a2b89fe654a70269452b7e76b096aa30ce474ef6c32033"
+  },
+  "id": "3RxBn4WJyIeX6D7WSHHSM",
+  "tags": []
+}
